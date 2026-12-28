@@ -1,14 +1,10 @@
-import { App, Platform, setIcon } from 'obsidian';
-import { CalendarEntry, PomodoroLogSession, MilestoneCategory, MonthSubView } from '../types';
+import { App, Platform } from 'obsidian';
+import { CalendarEntry, PomodoroLogSession } from '../types';
 import { formatHoursAndMinutes } from '../utils';
-import { MilestonesViewRenderComponent } from './MilestonesViewRender';
-import { StatisticsViewRenderComponent } from './StatisticsViewRender';
 
 export interface MonthViewCallbacks {
   onDayClick: (dateIso: string) => void;
   onEventClick: (entry: CalendarEntry) => void;
-  onSaveMilestones: (categories: MilestoneCategory[]) => Promise<void>;
-  onSubViewChange?: (subView: MonthSubView) => void;
 }
 
 export class MonthViewRenderComponent {
@@ -19,12 +15,7 @@ export class MonthViewRenderComponent {
   private entries: CalendarEntry[];
   private pomoLogs: PomodoroLogSession[];
   private dailyHoursMap: Map<string, number>;
-  private milestones: MilestoneCategory[];
   private callbacks: MonthViewCallbacks;
-  private subView: MonthSubView;
-
-  private milestonesComponent: MilestonesViewRenderComponent | null = null;
-  private statsComponent: StatisticsViewRenderComponent | null = null;
 
   constructor(
     app: App,
@@ -34,9 +25,7 @@ export class MonthViewRenderComponent {
     entries: CalendarEntry[],
     pomoLogs: PomodoroLogSession[],
     dailyHoursMap: Map<string, number>,
-    milestones: MilestoneCategory[],
-    callbacks: MonthViewCallbacks,
-    initialSubView: MonthSubView = 'calendar'
+    callbacks: MonthViewCallbacks
   ) {
     this.app = app;
     this.containerEl = containerEl;
@@ -45,9 +34,7 @@ export class MonthViewRenderComponent {
     this.entries = entries;
     this.pomoLogs = pomoLogs;
     this.dailyHoursMap = dailyHoursMap;
-    this.milestones = milestones;
     this.callbacks = callbacks;
-    this.subView = initialSubView === 'calendar' ? 'calendar' : 'milestones';
     this.render();
   }
 
@@ -56,15 +43,13 @@ export class MonthViewRenderComponent {
     month: number,
     entries: CalendarEntry[],
     pomoLogs: PomodoroLogSession[],
-    dailyHoursMap: Map<string, number>,
-    milestones: MilestoneCategory[]
+    dailyHoursMap: Map<string, number>
   ) {
     this.currentYear = year;
     this.currentMonth = month;
     this.entries = entries;
     this.pomoLogs = pomoLogs;
     this.dailyHoursMap = dailyHoursMap;
-    this.milestones = milestones;
     this.render();
   }
 
@@ -72,82 +57,8 @@ export class MonthViewRenderComponent {
     this.containerEl.empty();
     this.containerEl.addClass('fcp-month-view-wrapper');
 
-    // 1. Minimalist Sub-Nav Bar inside Monthly View
-    const subNav = this.containerEl.createDiv('fcp-month-subnav');
-
-    const leftGroup = subNav.createDiv('fcp-subnav-group');
-
-    const addSubBtn = (mode: MonthSubView, iconId: string, title: string) => {
-      const btn = leftGroup.createEl('button', {
-        cls: `fcp-subnav-btn ${this.subView === mode ? 'active' : ''}`,
-        ariaLabel: title
-      });
-      setIcon(btn, iconId);
-      btn.title = title;
-      btn.onclick = () => {
-        if (this.subView !== mode) {
-          this.subView = mode;
-          this.callbacks.onSubViewChange?.(mode);
-          this.render();
-        }
-      };
-      return btn;
-    };
-
-    addSubBtn('calendar', 'calendar', 'Month Days');
-    addSubBtn('milestones', 'milestone', 'Statistics & Milestones');
-
-    const rightGroup = subNav.createDiv('fcp-subnav-right');
-    const currentYearMonth = `${this.currentYear}-${(this.currentMonth + 1).toString().padStart(2, '0')}`;
-    let totalHours = 0;
-    for (const [date, h] of this.dailyHoursMap.entries()) {
-      if (date.startsWith(currentYearMonth)) {
-        totalHours += h;
-      }
-    }
-    if (totalHours > 0) {
-      const metaEl = rightGroup.createSpan('fcp-subnav-meta');
-      metaEl.textContent = formatHoursAndMinutes(totalHours);
-      metaEl.title = 'Total focus hours this month';
-    }
-
-    // 2. View Body Area
     const contentArea = this.containerEl.createDiv('fcp-month-content-area');
-
-    if (this.subView === 'calendar') {
-      this.renderCalendarGrid(contentArea);
-    } else {
-      this.renderFusedPanel(contentArea);
-    }
-  }
-
-  private renderFusedPanel(container: HTMLElement) {
-    const splitLayout = container.createDiv('fcp-month-fused-panel');
-
-    // Left: Statistics
-    const leftPane = splitLayout.createDiv('fcp-month-stats-pane');
-    this.statsComponent = new StatisticsViewRenderComponent(
-      leftPane,
-      this.currentYear,
-      this.currentMonth,
-      this.pomoLogs
-    );
-
-    // Right: Milestones
-    const rightPane = splitLayout.createDiv('fcp-month-milestones-pane');
-    this.milestonesComponent = new MilestonesViewRenderComponent(
-      this.app,
-      rightPane,
-      this.currentYear,
-      this.currentMonth,
-      this.milestones,
-      {
-        onSave: async (cats) => {
-          this.milestones = cats;
-          await this.callbacks.onSaveMilestones(cats);
-        }
-      }
-    );
+    this.renderCalendarGrid(contentArea);
   }
 
   private renderCalendarGrid(container: HTMLElement) {

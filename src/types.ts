@@ -58,9 +58,7 @@ export const DEFAULT_SETTINGS: FocusCalendarSettings = {
   breakEndSoundPath: ''
 };
 
-export type ViewMode = 'week' | 'month' | 'timeline';
-
-export type MonthSubView = 'calendar' | 'milestones' | 'stats';
+export type ViewMode = 'week' | 'month' | 'milestones' | 'timeline';
 
 export type MilestoneStatus = 'todo' | 'done' | 'skipped';
 

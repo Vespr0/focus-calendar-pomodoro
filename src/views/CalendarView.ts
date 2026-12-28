@@ -1,10 +1,12 @@
 import { ItemView, WorkspaceLeaf, Platform, setIcon } from 'obsidian';
-import { ViewMode, MonthSubView, CalendarEntry, PomodoroLogSession, TimeWindow, MilestoneCategory } from '../types';
+import { ViewMode, CalendarEntry, PomodoroLogSession, TimeWindow, MilestoneCategory } from '../types';
 import { StorageManager } from '../storage';
 import { PomodoroManager } from '../pomodoro';
 import { PomodoroHeaderComponent } from './PomodoroHeader';
 import { WeekViewRenderComponent, TaskEditModal } from './WeekViewRender';
 import { MonthViewRenderComponent } from './MonthViewRender';
+import { MilestonesViewRenderComponent } from './MilestonesViewRender';
+import { StatisticsViewRenderComponent } from './StatisticsViewRender';
 import { TimelineViewRenderComponent } from './TimelineViewRender';
 import { TimeWindowModal } from './TimeWindowModal';
 
@@ -15,12 +17,13 @@ export class FocusCalendarView extends ItemView {
   private pomodoro: PomodoroManager;
 
   private viewMode: ViewMode = 'week';
-  private monthSubView: MonthSubView = 'calendar';
   private currentDate: Date = new Date();
 
   private headerComponent: PomodoroHeaderComponent | null = null;
   private weekComponent: WeekViewRenderComponent | null = null;
   private monthComponent: MonthViewRenderComponent | null = null;
+  private milestonesComponent: MilestonesViewRenderComponent | null = null;
+  private statsComponent: StatisticsViewRenderComponent | null = null;
   private timelineComponent: TimelineViewRenderComponent | null = null;
   private timelineZoomPx: number = 16;
   private timelineScrollLeft: number = -1;
@@ -126,7 +129,7 @@ export class FocusCalendarView extends ItemView {
       if (this.viewMode === 'week') {
         const step = this.isMobileWeekView() ? 3 : 7;
         this.currentDate.setDate(this.currentDate.getDate() - step);
-      } else if (this.viewMode === 'month') {
+      } else if (this.viewMode === 'month' || this.viewMode === 'milestones') {
         const targetDay = this.currentDate.getDate();
         this.currentDate.setDate(1);
         this.currentDate.setMonth(this.currentDate.getMonth() - 1);
@@ -143,7 +146,7 @@ export class FocusCalendarView extends ItemView {
       if (this.viewMode === 'week') {
         const step = this.isMobileWeekView() ? 3 : 7;
         this.currentDate.setDate(this.currentDate.getDate() + step);
-      } else if (this.viewMode === 'month') {
+      } else if (this.viewMode === 'month' || this.viewMode === 'milestones') {
         const targetDay = this.currentDate.getDate();
         this.currentDate.setDate(1);
         this.currentDate.setMonth(this.currentDate.getMonth() + 1);
@@ -169,7 +172,7 @@ export class FocusCalendarView extends ItemView {
         const { week, year } = this.getWeekNumberAndYear(this.currentDate);
         dateTitle.textContent = `WEEK ${week}, ${year}`;
       }
-    } else if (this.viewMode === 'month') {
+    } else if (this.viewMode === 'month' || this.viewMode === 'milestones') {
       dateTitle.textContent = this.currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
     } else {
       dateTitle.textContent = 'TIMELINE';
@@ -196,6 +199,7 @@ export class FocusCalendarView extends ItemView {
 
     addModeBtn('week', 'calendar-range', this.isMobileWeekView() ? '3-Day View' : 'Week View');
     addModeBtn('month', 'calendar', 'Month View');
+    addModeBtn('milestones', 'milestone', 'Statistics & Milestones');
     addModeBtn('timeline', 'git-commit-horizontal', 'Timeline');
 
     if (this.viewMode === 'week') {
@@ -217,6 +221,10 @@ export class FocusCalendarView extends ItemView {
       this.weekComponent.destroy();
       this.weekComponent = null;
     }
+    this.monthComponent = null;
+    this.milestonesComponent = null;
+    this.statsComponent = null;
+    this.timelineComponent = null;
 
     if (this.viewMode === 'week') {
       const dates = this.getActiveWeekViewDates();
@@ -282,7 +290,6 @@ export class FocusCalendarView extends ItemView {
         this.windows
       );
     } else if (this.viewMode === 'month') {
-      const ym = this.getYearMonthString(this.currentDate);
       this.monthComponent = new MonthViewRenderComponent(
         this.app,
         viewAreaContainer,
@@ -291,7 +298,6 @@ export class FocusCalendarView extends ItemView {
         this.entries,
         this.pomoLogs,
         this.buildDailyHoursMap(),
-        this.milestones,
         {
           onDayClick: async (dateIso) => {
             this.currentDate = new Date(dateIso + 'T12:00:00');
@@ -315,16 +321,34 @@ export class FocusCalendarView extends ItemView {
               },
               this.windows
             ).open();
-          },
-          onSaveMilestones: async (cats) => {
+          }
+        }
+      );
+    } else if (this.viewMode === 'milestones') {
+      const ym = this.getYearMonthString(this.currentDate);
+      const splitLayout = viewAreaContainer.createDiv('fcp-month-fused-panel');
+
+      const leftPane = splitLayout.createDiv('fcp-month-stats-pane');
+      this.statsComponent = new StatisticsViewRenderComponent(
+        leftPane,
+        this.currentDate.getFullYear(),
+        this.currentDate.getMonth(),
+        this.pomoLogs
+      );
+
+      const rightPane = splitLayout.createDiv('fcp-month-milestones-pane');
+      this.milestonesComponent = new MilestonesViewRenderComponent(
+        this.app,
+        rightPane,
+        this.currentDate.getFullYear(),
+        this.currentDate.getMonth(),
+        this.milestones,
+        {
+          onSave: async (cats) => {
             this.milestones = cats;
             await this.storage.saveMilestonesForMonth(ym, cats);
-          },
-          onSubViewChange: (subView) => {
-            this.monthSubView = subView;
           }
-        },
-        this.monthSubView
+        }
       );
     } else {
       this.timelineComponent = new TimelineViewRenderComponent(
@@ -540,6 +564,10 @@ export class FocusCalendarView extends ItemView {
       this.weekComponent.destroy();
       this.weekComponent = null;
     }
+    this.monthComponent = null;
+    this.milestonesComponent = null;
+    this.statsComponent = null;
+    this.timelineComponent = null;
     this.monthComponent = null;
     this.milestonesComponent = null;
     this.statsComponent = null;

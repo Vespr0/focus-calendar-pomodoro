@@ -1251,13 +1251,141 @@ var WeekViewRenderComponent = class {
 };
 
 // src/views/MonthViewRender.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian2 = require("obsidian");
+var MonthViewRenderComponent = class {
+  constructor(app, containerEl, year, month, entries, pomoLogs, dailyHoursMap, callbacks) {
+    this.app = app;
+    this.containerEl = containerEl;
+    this.currentYear = year;
+    this.currentMonth = month;
+    this.entries = entries;
+    this.pomoLogs = pomoLogs;
+    this.dailyHoursMap = dailyHoursMap;
+    this.callbacks = callbacks;
+    this.render();
+  }
+  update(year, month, entries, pomoLogs, dailyHoursMap) {
+    this.currentYear = year;
+    this.currentMonth = month;
+    this.entries = entries;
+    this.pomoLogs = pomoLogs;
+    this.dailyHoursMap = dailyHoursMap;
+    this.render();
+  }
+  render() {
+    this.containerEl.empty();
+    this.containerEl.addClass("fcp-month-view-wrapper");
+    const contentArea = this.containerEl.createDiv("fcp-month-content-area");
+    this.renderCalendarGrid(contentArea);
+  }
+  renderCalendarGrid(container) {
+    const layoutContainer = container.createDiv("fcp-month-layout-container");
+    const gridPanel = layoutContainer.createDiv("fcp-month-grid-panel");
+    const weekdaysHeader = gridPanel.createDiv("fcp-month-weekdays-header");
+    const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    dayNames.forEach((d) => {
+      const col = weekdaysHeader.createDiv("fcp-month-weekday-col");
+      col.textContent = d;
+    });
+    const monthGrid = gridPanel.createDiv("fcp-month-grid");
+    const firstDayDate = new Date(this.currentYear, this.currentMonth, 1);
+    let startDayOfWeek = firstDayDate.getDay() - 1;
+    if (startDayOfWeek === -1)
+      startDayOfWeek = 6;
+    const daysInMonth = new Date(this.currentYear, this.currentMonth + 1, 0).getDate();
+    const daysInPrevMonth = new Date(this.currentYear, this.currentMonth, 0).getDate();
+    const totalCells = Math.ceil((startDayOfWeek + daysInMonth) / 7) * 7;
+    const numRows = totalCells / 7;
+    if (import_obsidian2.Platform.isMobile) {
+      monthGrid.style.gridTemplateRows = `repeat(${numRows}, minmax(90px, auto))`;
+    } else {
+      monthGrid.style.gridTemplateRows = `repeat(${numRows}, minmax(0, 1fr))`;
+    }
+    const todayIso = (/* @__PURE__ */ new Date()).toISOString().substring(0, 10);
+    for (let i = 0; i < totalCells; i++) {
+      let dayNumber;
+      let monthOffset = 0;
+      if (i < startDayOfWeek) {
+        dayNumber = daysInPrevMonth - startDayOfWeek + i + 1;
+        monthOffset = -1;
+      } else if (i >= startDayOfWeek + daysInMonth) {
+        dayNumber = i - (startDayOfWeek + daysInMonth) + 1;
+        monthOffset = 1;
+      } else {
+        dayNumber = i - startDayOfWeek + 1;
+        monthOffset = 0;
+      }
+      const cellYear = this.currentYear + (this.currentMonth + monthOffset < 0 ? -1 : this.currentMonth + monthOffset > 11 ? 1 : 0);
+      const cellMonth = (this.currentMonth + monthOffset + 12) % 12;
+      const cellIso = `${cellYear}-${(cellMonth + 1).toString().padStart(2, "0")}-${dayNumber.toString().padStart(2, "0")}`;
+      const isToday = cellIso === todayIso;
+      const isOtherMonth = monthOffset !== 0;
+      const cellEl = monthGrid.createDiv(`fcp-month-cell ${isOtherMonth ? "other-month" : ""} ${isToday ? "is-today" : ""}`);
+      const dailyHours = this.dailyHoursMap.get(cellIso) || 0;
+      if (!isOtherMonth && dailyHours > 0) {
+        const intensity = Math.min(1, dailyHours / 8);
+        const alpha = 0.1 + intensity * 0.4;
+        cellEl.style.backgroundColor = `color-mix(in srgb, var(--interactive-accent) ${(alpha * 100).toFixed(0)}%, transparent)`;
+        cellEl.style.borderColor = `color-mix(in srgb, var(--interactive-accent) ${((alpha + 0.15) * 100).toFixed(0)}%, transparent)`;
+      }
+      const cellHeader = cellEl.createDiv("fcp-month-cell-header");
+      cellHeader.textContent = dayNumber.toString();
+      cellEl.addEventListener("click", (e) => {
+        if (e.target.closest(".fcp-month-event-item"))
+          return;
+        this.callbacks.onDayClick(cellIso);
+      });
+      const dayEvents = this.entries.filter((e) => e.date === cellIso && (e.type === "event" || e.type === "crucial"));
+      if (dayEvents.length > 0) {
+        dayEvents.sort((a, b) => {
+          if (a.type === "crucial" && b.type !== "crucial")
+            return -1;
+          if (a.type !== "crucial" && b.type === "crucial")
+            return 1;
+          return (a.startTime || "").localeCompare(b.startTime || "");
+        });
+        const eventsContainer = cellEl.createDiv("fcp-month-events-container");
+        dayEvents.forEach((evt) => {
+          const isCrucial = evt.type === "crucial";
+          const evtEl = eventsContainer.createDiv(`fcp-month-event-item type-${evt.type || "event"}`);
+          const timeSuffix = evt.startTime && evt.endTime ? ` (${evt.startTime} - ${evt.endTime})` : "";
+          evtEl.title = `${evt.title || "Untitled"}${timeSuffix}`;
+          evtEl.innerHTML = `
+            ${isCrucial ? '<span class="fcp-evt-diamond">\u25C6</span>' : '<span class="fcp-evt-dot"></span>'}
+            <span class="fcp-evt-title">${this.escapeHtml(evt.title || "Untitled")}</span>
+          `;
+          evtEl.addEventListener("click", (e) => {
+            e.stopPropagation();
+            this.callbacks.onEventClick(evt);
+          });
+        });
+      }
+      if (!isOtherMonth && dailyHours > 0) {
+        const hoursTag = cellEl.createDiv("fcp-month-day-hours");
+        hoursTag.textContent = formatHoursAndMinutes(dailyHours);
+      }
+    }
+    setTimeout(() => {
+      const scrollbarWidth = monthGrid.offsetWidth - monthGrid.clientWidth;
+      if (scrollbarWidth > 0) {
+        weekdaysHeader.style.paddingRight = `${scrollbarWidth}px`;
+      } else {
+        weekdaysHeader.style.paddingRight = "0px";
+      }
+    }, 0);
+  }
+  escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str;
+    return div.innerHTML;
+  }
+};
 
 // src/views/MilestonesViewRender.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/views/milestones/MilestonesCategoryBlock.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 
 // src/views/common/InlineEdit.ts
 function enableInlineEdit(el, initialValue, onCommit, onCancel) {
@@ -1319,10 +1447,10 @@ function createRadialProgressEl(options) {
 }
 
 // src/views/milestones/MilestonesItemRow.ts
-var import_obsidian3 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 
 // src/views/milestones/MilestonesSubItemsList.ts
-var import_obsidian2 = require("obsidian");
+var import_obsidian3 = require("obsidian");
 var MilestonesSubItemsList = class {
   static render(container, cat, item, callbacks) {
     const subItems = item.subItems || item.comments || [];
@@ -1335,7 +1463,7 @@ var MilestonesSubItemsList = class {
       row.dataset.id = subItem.id;
       const checkBtn = row.createSpan(`fcp-ms-subitem-check status-${status}`);
       if (status === "done") {
-        (0, import_obsidian2.setIcon)(checkBtn, "check");
+        (0, import_obsidian3.setIcon)(checkBtn, "check");
         checkBtn.title = "Completed (click to toggle, right-click to skip)";
       } else if (status === "skipped") {
         checkBtn.innerHTML = `<span class="fcp-ms-skipped-dot">\u{1F7E3}</span>`;
@@ -1353,7 +1481,7 @@ var MilestonesSubItemsList = class {
       const openMenu = (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const menu = new import_obsidian2.Menu();
+        const menu = new import_obsidian3.Menu();
         menu.addItem(
           (i) => i.setTitle("Mark as Done (\u2713)").setIcon("check").setChecked(status === "done").onClick(async () => {
             subItem.status = "done";
@@ -1402,7 +1530,7 @@ var MilestonesSubItemsList = class {
       };
       const delBtn = row.createSpan("fcp-ms-icon-action fcp-ms-del-subitem");
       delBtn.title = "Delete";
-      (0, import_obsidian2.setIcon)(delBtn, "x");
+      (0, import_obsidian3.setIcon)(delBtn, "x");
       delBtn.onclick = async (e) => {
         e.stopPropagation();
         const updated = (item.subItems || item.comments || []).filter((s) => s.id !== subItem.id);
@@ -1447,7 +1575,7 @@ var MilestonesItemRow = class {
     const itemRow = itemBlock.createDiv("fcp-ms-item-row");
     const checkBtn = itemRow.createSpan(`fcp-ms-check-btn status-${item.status}`);
     if (item.status === "done") {
-      (0, import_obsidian3.setIcon)(checkBtn, "check");
+      (0, import_obsidian4.setIcon)(checkBtn, "check");
       checkBtn.title = "Completed (click to toggle, right-click to skip)";
     } else if (item.status === "skipped") {
       checkBtn.innerHTML = `<span class="fcp-ms-skipped-dot">\u{1F7E3}</span>`;
@@ -1465,7 +1593,7 @@ var MilestonesItemRow = class {
     const openMenu = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const menu = new import_obsidian3.Menu();
+      const menu = new import_obsidian4.Menu();
       menu.addItem(
         (i) => i.setTitle("Mark as Done (\u2713)").setIcon("check").setChecked(item.status === "done").onClick(async () => {
           item.status = "done";
@@ -1518,14 +1646,14 @@ var MilestonesItemRow = class {
     const itemActions = itemRow.createDiv("fcp-ms-item-actions");
     const addSubBtn = itemActions.createSpan("fcp-ms-icon-action");
     addSubBtn.title = "Add list item";
-    (0, import_obsidian3.setIcon)(addSubBtn, "plus");
+    (0, import_obsidian4.setIcon)(addSubBtn, "plus");
     addSubBtn.onclick = (e) => {
       e.stopPropagation();
       MilestonesSubItemsList.addSubItem(item, callbacks, callbacks.rootContainer);
     };
     const delItemBtn = itemActions.createSpan("fcp-ms-icon-action fcp-ms-action-danger");
     delItemBtn.title = "Delete milestone";
-    (0, import_obsidian3.setIcon)(delItemBtn, "trash-2");
+    (0, import_obsidian4.setIcon)(delItemBtn, "trash-2");
     delItemBtn.onclick = async (e) => {
       e.stopPropagation();
       cat.items = cat.items.filter((i) => i.id !== item.id);
@@ -1545,7 +1673,7 @@ var MilestonesCategoryBlock = class {
     const { total, completed, pct } = calculateCategoryProgress(cat);
     const catHeader = catBlock.createDiv("fcp-ms-cat-header");
     const chevronBtn = catHeader.createSpan("fcp-ms-chevron");
-    (0, import_obsidian4.setIcon)(chevronBtn, isCollapsed ? "chevron-right" : "chevron-down");
+    (0, import_obsidian5.setIcon)(chevronBtn, isCollapsed ? "chevron-right" : "chevron-down");
     chevronBtn.onclick = (e) => {
       e.stopPropagation();
       callbacks.onToggleCollapse(cat.id);
@@ -1572,7 +1700,7 @@ var MilestonesCategoryBlock = class {
     const catActions = catHeader.createDiv("fcp-ms-cat-actions");
     const addMsBtn = catActions.createSpan("fcp-ms-icon-action");
     addMsBtn.title = "Add milestone to this category";
-    (0, import_obsidian4.setIcon)(addMsBtn, "plus");
+    (0, import_obsidian5.setIcon)(addMsBtn, "plus");
     addMsBtn.onclick = (e) => {
       e.stopPropagation();
       if (isCollapsed)
@@ -1586,7 +1714,7 @@ var MilestonesCategoryBlock = class {
     };
     const delCatBtn = catActions.createSpan("fcp-ms-icon-action fcp-ms-action-danger");
     delCatBtn.title = "Delete category";
-    (0, import_obsidian4.setIcon)(delCatBtn, "trash-2");
+    (0, import_obsidian5.setIcon)(delCatBtn, "trash-2");
     delCatBtn.onclick = async (e) => {
       e.stopPropagation();
       if (cat.items.length > 0 && !confirm(`Delete category "${cat.name}" and its ${cat.items.length} milestone(s)?`)) {
@@ -1605,7 +1733,7 @@ var MilestonesCategoryBlock = class {
       });
       const addRow = itemsContainer.createDiv("fcp-ms-add-row");
       const addIcon = addRow.createSpan("fcp-ms-add-icon");
-      (0, import_obsidian4.setIcon)(addIcon, "plus");
+      (0, import_obsidian5.setIcon)(addIcon, "plus");
       const addInput = addRow.createEl("input", {
         cls: "fcp-ms-add-input",
         type: "text",
@@ -1692,7 +1820,7 @@ var MilestonesViewRenderComponent = class {
   renderAddCategoryRow(parentEl) {
     const addCatRow = parentEl.createDiv("fcp-ms-add-category-row");
     const addCatIcon = addCatRow.createSpan("fcp-ms-add-icon");
-    (0, import_obsidian5.setIcon)(addCatIcon, "plus");
+    (0, import_obsidian6.setIcon)(addCatIcon, "plus");
     const addCatInput = addCatRow.createEl("input", {
       cls: "fcp-ms-add-input",
       type: "text",
@@ -1854,203 +1982,6 @@ var StatisticsViewRenderComponent = class {
     const content = this.containerEl.createDiv("fcp-stats-content");
     StatisticsDistributionBar.render(content, data);
     StatisticsBreakdownList.render(content, data);
-  }
-};
-
-// src/views/MonthViewRender.ts
-var MonthViewRenderComponent = class {
-  constructor(app, containerEl, year, month, entries, pomoLogs, dailyHoursMap, milestones, callbacks, initialSubView = "calendar") {
-    this.milestonesComponent = null;
-    this.statsComponent = null;
-    this.app = app;
-    this.containerEl = containerEl;
-    this.currentYear = year;
-    this.currentMonth = month;
-    this.entries = entries;
-    this.pomoLogs = pomoLogs;
-    this.dailyHoursMap = dailyHoursMap;
-    this.milestones = milestones;
-    this.callbacks = callbacks;
-    this.subView = initialSubView === "calendar" ? "calendar" : "milestones";
-    this.render();
-  }
-  update(year, month, entries, pomoLogs, dailyHoursMap, milestones) {
-    this.currentYear = year;
-    this.currentMonth = month;
-    this.entries = entries;
-    this.pomoLogs = pomoLogs;
-    this.dailyHoursMap = dailyHoursMap;
-    this.milestones = milestones;
-    this.render();
-  }
-  render() {
-    this.containerEl.empty();
-    this.containerEl.addClass("fcp-month-view-wrapper");
-    const subNav = this.containerEl.createDiv("fcp-month-subnav");
-    const leftGroup = subNav.createDiv("fcp-subnav-group");
-    const addSubBtn = (mode, iconId, title) => {
-      const btn = leftGroup.createEl("button", {
-        cls: `fcp-subnav-btn ${this.subView === mode ? "active" : ""}`,
-        ariaLabel: title
-      });
-      (0, import_obsidian6.setIcon)(btn, iconId);
-      btn.title = title;
-      btn.onclick = () => {
-        var _a, _b;
-        if (this.subView !== mode) {
-          this.subView = mode;
-          (_b = (_a = this.callbacks).onSubViewChange) == null ? void 0 : _b.call(_a, mode);
-          this.render();
-        }
-      };
-      return btn;
-    };
-    addSubBtn("calendar", "calendar", "Month Days");
-    addSubBtn("milestones", "milestone", "Statistics & Milestones");
-    const rightGroup = subNav.createDiv("fcp-subnav-right");
-    const currentYearMonth = `${this.currentYear}-${(this.currentMonth + 1).toString().padStart(2, "0")}`;
-    let totalHours = 0;
-    for (const [date, h] of this.dailyHoursMap.entries()) {
-      if (date.startsWith(currentYearMonth)) {
-        totalHours += h;
-      }
-    }
-    if (totalHours > 0) {
-      const metaEl = rightGroup.createSpan("fcp-subnav-meta");
-      metaEl.textContent = formatHoursAndMinutes(totalHours);
-      metaEl.title = "Total focus hours this month";
-    }
-    const contentArea = this.containerEl.createDiv("fcp-month-content-area");
-    if (this.subView === "calendar") {
-      this.renderCalendarGrid(contentArea);
-    } else {
-      this.renderFusedPanel(contentArea);
-    }
-  }
-  renderFusedPanel(container) {
-    const splitLayout = container.createDiv("fcp-month-fused-panel");
-    const leftPane = splitLayout.createDiv("fcp-month-stats-pane");
-    this.statsComponent = new StatisticsViewRenderComponent(
-      leftPane,
-      this.currentYear,
-      this.currentMonth,
-      this.pomoLogs
-    );
-    const rightPane = splitLayout.createDiv("fcp-month-milestones-pane");
-    this.milestonesComponent = new MilestonesViewRenderComponent(
-      this.app,
-      rightPane,
-      this.currentYear,
-      this.currentMonth,
-      this.milestones,
-      {
-        onSave: async (cats) => {
-          this.milestones = cats;
-          await this.callbacks.onSaveMilestones(cats);
-        }
-      }
-    );
-  }
-  renderCalendarGrid(container) {
-    const layoutContainer = container.createDiv("fcp-month-layout-container");
-    const gridPanel = layoutContainer.createDiv("fcp-month-grid-panel");
-    const weekdaysHeader = gridPanel.createDiv("fcp-month-weekdays-header");
-    const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    dayNames.forEach((d) => {
-      const col = weekdaysHeader.createDiv("fcp-month-weekday-col");
-      col.textContent = d;
-    });
-    const monthGrid = gridPanel.createDiv("fcp-month-grid");
-    const firstDayDate = new Date(this.currentYear, this.currentMonth, 1);
-    let startDayOfWeek = firstDayDate.getDay() - 1;
-    if (startDayOfWeek === -1)
-      startDayOfWeek = 6;
-    const daysInMonth = new Date(this.currentYear, this.currentMonth + 1, 0).getDate();
-    const daysInPrevMonth = new Date(this.currentYear, this.currentMonth, 0).getDate();
-    const totalCells = Math.ceil((startDayOfWeek + daysInMonth) / 7) * 7;
-    const numRows = totalCells / 7;
-    if (import_obsidian6.Platform.isMobile) {
-      monthGrid.style.gridTemplateRows = `repeat(${numRows}, minmax(90px, auto))`;
-    } else {
-      monthGrid.style.gridTemplateRows = `repeat(${numRows}, minmax(0, 1fr))`;
-    }
-    const todayIso = (/* @__PURE__ */ new Date()).toISOString().substring(0, 10);
-    for (let i = 0; i < totalCells; i++) {
-      let dayNumber;
-      let monthOffset = 0;
-      if (i < startDayOfWeek) {
-        dayNumber = daysInPrevMonth - startDayOfWeek + i + 1;
-        monthOffset = -1;
-      } else if (i >= startDayOfWeek + daysInMonth) {
-        dayNumber = i - (startDayOfWeek + daysInMonth) + 1;
-        monthOffset = 1;
-      } else {
-        dayNumber = i - startDayOfWeek + 1;
-        monthOffset = 0;
-      }
-      const cellYear = this.currentYear + (this.currentMonth + monthOffset < 0 ? -1 : this.currentMonth + monthOffset > 11 ? 1 : 0);
-      const cellMonth = (this.currentMonth + monthOffset + 12) % 12;
-      const cellIso = `${cellYear}-${(cellMonth + 1).toString().padStart(2, "0")}-${dayNumber.toString().padStart(2, "0")}`;
-      const isToday = cellIso === todayIso;
-      const isOtherMonth = monthOffset !== 0;
-      const cellEl = monthGrid.createDiv(`fcp-month-cell ${isOtherMonth ? "other-month" : ""} ${isToday ? "is-today" : ""}`);
-      const dailyHours = this.dailyHoursMap.get(cellIso) || 0;
-      if (!isOtherMonth && dailyHours > 0) {
-        const intensity = Math.min(1, dailyHours / 8);
-        const alpha = 0.1 + intensity * 0.4;
-        cellEl.style.backgroundColor = `color-mix(in srgb, var(--interactive-accent) ${(alpha * 100).toFixed(0)}%, transparent)`;
-        cellEl.style.borderColor = `color-mix(in srgb, var(--interactive-accent) ${((alpha + 0.15) * 100).toFixed(0)}%, transparent)`;
-      }
-      const cellHeader = cellEl.createDiv("fcp-month-cell-header");
-      cellHeader.textContent = dayNumber.toString();
-      cellEl.addEventListener("click", (e) => {
-        if (e.target.closest(".fcp-month-event-item"))
-          return;
-        this.callbacks.onDayClick(cellIso);
-      });
-      const dayEvents = this.entries.filter((e) => e.date === cellIso && (e.type === "event" || e.type === "crucial"));
-      if (dayEvents.length > 0) {
-        dayEvents.sort((a, b) => {
-          if (a.type === "crucial" && b.type !== "crucial")
-            return -1;
-          if (a.type !== "crucial" && b.type === "crucial")
-            return 1;
-          return (a.startTime || "").localeCompare(b.startTime || "");
-        });
-        const eventsContainer = cellEl.createDiv("fcp-month-events-container");
-        dayEvents.forEach((evt) => {
-          const isCrucial = evt.type === "crucial";
-          const evtEl = eventsContainer.createDiv(`fcp-month-event-item type-${evt.type || "event"}`);
-          const timeSuffix = evt.startTime && evt.endTime ? ` (${evt.startTime} - ${evt.endTime})` : "";
-          evtEl.title = `${evt.title || "Untitled"}${timeSuffix}`;
-          evtEl.innerHTML = `
-            ${isCrucial ? '<span class="fcp-evt-diamond">\u25C6</span>' : '<span class="fcp-evt-dot"></span>'}
-            <span class="fcp-evt-title">${this.escapeHtml(evt.title || "Untitled")}</span>
-          `;
-          evtEl.addEventListener("click", (e) => {
-            e.stopPropagation();
-            this.callbacks.onEventClick(evt);
-          });
-        });
-      }
-      if (!isOtherMonth && dailyHours > 0) {
-        const hoursTag = cellEl.createDiv("fcp-month-day-hours");
-        hoursTag.textContent = formatHoursAndMinutes(dailyHours);
-      }
-    }
-    setTimeout(() => {
-      const scrollbarWidth = monthGrid.offsetWidth - monthGrid.clientWidth;
-      if (scrollbarWidth > 0) {
-        weekdaysHeader.style.paddingRight = `${scrollbarWidth}px`;
-      } else {
-        weekdaysHeader.style.paddingRight = "0px";
-      }
-    }, 0);
-  }
-  escapeHtml(str) {
-    const div = document.createElement("div");
-    div.textContent = str;
-    return div.innerHTML;
   }
 };
 
@@ -2845,11 +2776,12 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
   constructor(leaf, storage, pomodoro) {
     super(leaf);
     this.viewMode = "week";
-    this.monthSubView = "calendar";
     this.currentDate = /* @__PURE__ */ new Date();
     this.headerComponent = null;
     this.weekComponent = null;
     this.monthComponent = null;
+    this.milestonesComponent = null;
+    this.statsComponent = null;
     this.timelineComponent = null;
     this.timelineZoomPx = 16;
     this.timelineScrollLeft = -1;
@@ -2936,7 +2868,7 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
       if (this.viewMode === "week") {
         const step = this.isMobileWeekView() ? 3 : 7;
         this.currentDate.setDate(this.currentDate.getDate() - step);
-      } else if (this.viewMode === "month") {
+      } else if (this.viewMode === "month" || this.viewMode === "milestones") {
         const targetDay = this.currentDate.getDate();
         this.currentDate.setDate(1);
         this.currentDate.setMonth(this.currentDate.getMonth() - 1);
@@ -2952,7 +2884,7 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
       if (this.viewMode === "week") {
         const step = this.isMobileWeekView() ? 3 : 7;
         this.currentDate.setDate(this.currentDate.getDate() + step);
-      } else if (this.viewMode === "month") {
+      } else if (this.viewMode === "month" || this.viewMode === "milestones") {
         const targetDay = this.currentDate.getDate();
         this.currentDate.setDate(1);
         this.currentDate.setMonth(this.currentDate.getMonth() + 1);
@@ -2975,7 +2907,7 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
         const { week, year } = this.getWeekNumberAndYear(this.currentDate);
         dateTitle.textContent = `WEEK ${week}, ${year}`;
       }
-    } else if (this.viewMode === "month") {
+    } else if (this.viewMode === "month" || this.viewMode === "milestones") {
       dateTitle.textContent = this.currentDate.toLocaleDateString("en-US", { month: "long", year: "numeric" }).toUpperCase();
     } else {
       dateTitle.textContent = "TIMELINE";
@@ -2999,6 +2931,7 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
     };
     addModeBtn("week", "calendar-range", this.isMobileWeekView() ? "3-Day View" : "Week View");
     addModeBtn("month", "calendar", "Month View");
+    addModeBtn("milestones", "milestone", "Statistics & Milestones");
     addModeBtn("timeline", "git-commit-horizontal", "Timeline");
     if (this.viewMode === "week") {
       const pomoHeaderContainer = container.createDiv("fcp-header-slot");
@@ -3017,6 +2950,10 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
       this.weekComponent.destroy();
       this.weekComponent = null;
     }
+    this.monthComponent = null;
+    this.milestonesComponent = null;
+    this.statsComponent = null;
+    this.timelineComponent = null;
     if (this.viewMode === "week") {
       const dates = this.getActiveWeekViewDates();
       this.weekComponent = new WeekViewRenderComponent(
@@ -3090,7 +3027,6 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
         this.windows
       );
     } else if (this.viewMode === "month") {
-      const ym = this.getYearMonthString(this.currentDate);
       this.monthComponent = new MonthViewRenderComponent(
         this.app,
         viewAreaContainer,
@@ -3099,7 +3035,6 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
         this.entries,
         this.pomoLogs,
         this.buildDailyHoursMap(),
-        this.milestones,
         {
           onDayClick: async (dateIso) => {
             this.currentDate = /* @__PURE__ */ new Date(dateIso + "T12:00:00");
@@ -3123,16 +3058,32 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
               },
               this.windows
             ).open();
-          },
-          onSaveMilestones: async (cats) => {
+          }
+        }
+      );
+    } else if (this.viewMode === "milestones") {
+      const ym = this.getYearMonthString(this.currentDate);
+      const splitLayout = viewAreaContainer.createDiv("fcp-month-fused-panel");
+      const leftPane = splitLayout.createDiv("fcp-month-stats-pane");
+      this.statsComponent = new StatisticsViewRenderComponent(
+        leftPane,
+        this.currentDate.getFullYear(),
+        this.currentDate.getMonth(),
+        this.pomoLogs
+      );
+      const rightPane = splitLayout.createDiv("fcp-month-milestones-pane");
+      this.milestonesComponent = new MilestonesViewRenderComponent(
+        this.app,
+        rightPane,
+        this.currentDate.getFullYear(),
+        this.currentDate.getMonth(),
+        this.milestones,
+        {
+          onSave: async (cats) => {
             this.milestones = cats;
             await this.storage.saveMilestonesForMonth(ym, cats);
-          },
-          onSubViewChange: (subView) => {
-            this.monthSubView = subView;
           }
-        },
-        this.monthSubView
+        }
       );
     } else {
       this.timelineComponent = new TimelineViewRenderComponent(
@@ -3346,6 +3297,10 @@ var FocusCalendarView = class extends import_obsidian8.ItemView {
       this.weekComponent.destroy();
       this.weekComponent = null;
     }
+    this.monthComponent = null;
+    this.milestonesComponent = null;
+    this.statsComponent = null;
+    this.timelineComponent = null;
     this.monthComponent = null;
     this.milestonesComponent = null;
     this.statsComponent = null;
